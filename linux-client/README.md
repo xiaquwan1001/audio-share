@@ -133,15 +133,18 @@ starts playback, waits for the throughput counter, saves a screenshot
 | connects, plays nothing | `pw-cat` missing (`pipewire-bin`) or a different `PIPEWIRE_REMOTE` than the session's PipeWire. Try `pw-cat --playback --raw -` manually. |
 | audio plays on the PC's speakers instead of this box | target the sink explicitly with `--target` (`wpctl status` lists sinks). |
 | drops every ~3 s | heartbeat never arrives → TCP path broken/NAT; check the port is not blocking TCP+UDP. |
+| chronic crackle / garbled audio after a few minutes, fixed by restarting the service | old builds fed PCM straight into pw-cat's 64 KiB pipe: one >170 ms stall (network hiccup, sink idle/resume, PipeWire reconfigure) emptied it, and since both clocks average the same rate it never refilled — pw-cat then underran every graph quantum forever. The client now keeps an 80 ms ring plus the pipe (~250 ms total) with tiny adaptive linear resampling (<=0.3%) and rebuffers cleanly after a stall (~0.25 s silence, then stable). |
 | window says 后台服务正在播放 | the boot unit is active (that is why there is sound); press 停止后台播放 to take over manually. |
 
 ## Notes
 
 * `pw-cat` is respawned per session, so a server restart or a PipeWire restart
   is handled without touching the unit.
-* The playback pipe is non-blocking: if the sink stalls, PCM is dropped instead
-  of blocking the receive loop — otherwise a stalled player would starve the
-  TCP heartbeat and the server would kick the session every few seconds.
+* Playback goes through an adaptive jitter buffer (80 ms ring + the pw-cat
+  pipe, ~250 ms total) that holds its level with tiny linear resampling
+  (<=0.3%) and rebuffers cleanly after a real stall.  The pipe write stays
+  non-blocking so a stalled player never starves the TCP heartbeat
+  (otherwise the server would kick the session every few seconds).
 * Volume is multiplicative across: PC system volume × player volume × this
   box's PipeWire sink volume. The client does no volume processing (resolution
   is unaffected; raw PCM is forwarded bit-exactly).
